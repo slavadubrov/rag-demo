@@ -65,11 +65,11 @@ UI / CLI
 ## Shared types (schema.py)
 
 ```python
-Chunk            # one typed retrieval unit (schema.py:25)
+Chunk  # one typed retrieval unit (schema.py:25)
 DocumentSummary  # manifest row                   (schema.py:46)
-Evidence         # chunk + score + image paths    (schema.py:54)
-AnswerPayload    # answer + citations + evidence  (schema.py:61)
-IngestReport     # summary of a rebuild           (schema.py:70)
+Evidence  # chunk + score + image paths    (schema.py:54)
+AnswerPayload  # answer + citations + evidence  (schema.py:61)
+IngestReport  # summary of a rebuild           (schema.py:70)
 ```
 
 These five models are the only cross-layer contract. Any module that touches

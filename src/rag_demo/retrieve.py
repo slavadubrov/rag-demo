@@ -24,12 +24,12 @@ logger = logging.getLogger(__name__)
 _TABLE_HINTS = re.compile(
     r"\b(table|row|column|cell|value|number|score|metric|benchmark|dataset|param(eter)?s?|"
     r"accuracy|precision|recall|f1|bleu|rouge|tokens?|layers?|how many|how much)\b",
-    re.I,
+    re.IGNORECASE,
 )
 _FIGURE_HINTS = re.compile(
     r"\b(figure|fig\.|diagram|chart|plot|graph|arrow|architecture|block|illustration|"
     r"shape|color|legend|axis|y-axis|x-axis|trend|curve|image|picture|visual|show)\b",
-    re.I,
+    re.IGNORECASE,
 )
 
 

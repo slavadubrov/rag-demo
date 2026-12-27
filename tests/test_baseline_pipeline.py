@@ -28,12 +28,18 @@ def tiny_pdf(tmp_data_dir) -> Path:
     _make_pdf(
         path,
         [
-            "Residual learning uses shortcut connections to ease optimization.\n\n"
-            "ResNet-50 stacks 50 layers.",
-            "The bottleneck building block reduces parameters.\n\n"
-            "Identity shortcuts avoid extra parameters.",
-            "Experiments on ImageNet classification report top-1 accuracy numbers "
-            "in Table 1 of the paper.",
+            (
+                "Residual learning uses shortcut connections to ease optimization.\n\n"
+                "ResNet-50 stacks 50 layers."
+            ),
+            (
+                "The bottleneck building block reduces parameters.\n\n"
+                "Identity shortcuts avoid extra parameters."
+            ),
+            (
+                "Experiments on ImageNet classification report top-1 accuracy numbers "
+                "in Table 1 of the paper."
+            ),
         ],
     )
     return path
@@ -59,6 +65,7 @@ def test_baseline_chunker_respects_page_cap(tiny_pdf):
 
 def test_baseline_index_retrieves_expected_page(tiny_pdf):
     from rag_demo.config import SETTINGS
+    from rag_demo.embeddings import embed_query
     from rag_demo.index import (
         _ensure_collection,
         _upsert_chunks,
@@ -66,7 +73,6 @@ def test_baseline_index_retrieves_expected_page(tiny_pdf):
         search,
     )
     from rag_demo.ingest import _doc_id, baseline_chunks_from_pdf
-    from rag_demo.embeddings import embed_query
 
     reset_client()
     doc_id = _doc_id(tiny_pdf)

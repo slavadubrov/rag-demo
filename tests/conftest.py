@@ -82,7 +82,4 @@ def tmp_data_dir(monkeypatch, tmp_path: Path):
     yield tmp_path
 
     # Ensure any open Qdrant client is released before teardown
-    try:
-        index.reset_client()
-    except Exception:
-        pass
+    index.reset_client()

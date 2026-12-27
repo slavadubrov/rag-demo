@@ -12,8 +12,8 @@ from .corpus import (
     DEFAULT_MANIFEST,
     DEFAULT_TARGET_DIR,
     download_corpus,
-    render_report as render_download_report,
 )
+from .corpus import render_report as render_download_report
 from .index import list_documents, rebuild_index, reset_client
 
 

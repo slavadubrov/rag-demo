@@ -17,8 +17,8 @@ from __future__ import annotations
 import base64
 import logging
 import re
+from collections.abc import Generator
 from pathlib import Path
-from typing import Generator
 
 from .config import SETTINGS
 from .schema import AnswerPayload, Evidence
@@ -36,7 +36,7 @@ Rules:
 """
 
 
-CITATION_RE = re.compile(r"\[([a-z0-9_\-./]+)\s*,\s*p\.?\s*(\d+)\]", re.I)
+CITATION_RE = re.compile(r"\[([a-z0-9_\-./]+)\s*,\s*p\.?\s*(\d+)\]", re.IGNORECASE)
 
 
 # --------------------------------------------------------------------------- #
@@ -195,8 +195,7 @@ def _validate_citations(answer_text: str, evidence: list[Evidence]) -> dict:
         except ValueError:
             continue
         ok = any(
-            (doc_id == d) or (doc_id in d) or (d in doc_id)
-            for d in retrieved_pages.keys()
+            (doc_id == d) or (doc_id in d) or (d in doc_id) for d in retrieved_pages
         ) and any(
             p in retrieved_pages[d]
             for d in retrieved_pages
@@ -267,7 +266,7 @@ def generate_answer(
             temperature=0.1,
         )
         answer_text = (completion.choices[0].message.content or "").strip()
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("OpenAI call failed")
         answer_text = f"[Generation failed: {e}]"
 
@@ -319,7 +318,7 @@ def stream_answer(
             if delta:
                 full += delta
                 yield full, None
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("OpenAI streaming call failed")
         full = f"[Generation failed: {e}]"
         yield full, None

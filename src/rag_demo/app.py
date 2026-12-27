@@ -15,6 +15,7 @@ Features combined from all three reference builds:
 
 from __future__ import annotations
 
+import filecmp
 import json
 import logging
 import os
@@ -274,10 +275,14 @@ def _ask_stream(question: str, doc_ids: list[str], mode: str, top_k: int):
             _evidence_table_rows(evidence),
             _gallery_items(evidence),
             _table_evidence_markdown(evidence),
-            f"### Multimodal answer\n\n{multimodal_payload.answer if multimodal_payload else '_Not run._'}\n\n"
-            f"**Citations**\n{_format_citations(multimodal_payload)}",
-            f"### Text-only baseline answer\n\n{baseline_payload.answer}\n\n"
-            f"**Citations**\n{_format_citations(baseline_payload)}",
+            (
+                f"### Multimodal answer\n\n{multimodal_payload.answer if multimodal_payload else '_Not run._'}\n\n"
+                f"**Citations**\n{_format_citations(multimodal_payload)}"
+            ),
+            (
+                f"### Text-only baseline answer\n\n{baseline_payload.answer}\n\n"
+                f"**Citations**\n{_format_citations(baseline_payload)}"
+            ),
             _debug_markdown(multimodal_payload, baseline_payload),
             _gallery_items(evidence),
             _evidence_table_rows(evidence),
@@ -376,7 +381,7 @@ def _run_full_rebuild():
             status,
             gr.CheckboxGroup(choices=choices, value=default_ids),
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("Rebuild failed")
         yield (f"❌ Rebuild failed: {e}", gr.skip())
 
@@ -399,7 +404,19 @@ def _ingest_uploaded(files):
                 continue
             dest = UPLOAD_DIR / src.name
             if src.resolve() != dest.resolve():
-                shutil.copy2(src, dest)
+                try:
+                    with src.open("rb") as source, dest.open("xb") as target:
+                        try:
+                            shutil.copyfileobj(source, target)
+                            target.flush()
+                        except BaseException:
+                            dest.unlink(missing_ok=True)
+                            raise
+                except FileExistsError:
+                    if dest.is_symlink() or not filecmp.cmp(src, dest, shallow=False):
+                        raise ValueError(
+                            f"Choose a different PDF filename: {src.name}"
+                        ) from None
             yield f"⏳ Ingesting {dest.name}…", gr.CheckboxGroup()
             summary = ingest_single_pdf(dest)
             total += 1
@@ -413,7 +430,7 @@ def _ingest_uploaded(files):
             f"✅ Ingested {total} file(s). Corpus now has {len(choices)} document(s).",
             gr.CheckboxGroup(choices=choices, value=ids),
         )
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("Upload ingest failed")
         yield f"❌ Ingest failed: {e}", gr.CheckboxGroup()
 
@@ -501,73 +518,71 @@ and in-UI ingestion.
                     )
                     ask_btn = gr.Button("Ask", variant="primary")
 
-                with gr.Column(scale=2):
-                    with gr.Tabs():
-                        with gr.Tab("Answer"):
-                            answer_md = gr.Markdown(label="Answer")
-                            validation_md = gr.Markdown()
-                            gr.Markdown("**Citations**")
-                            citations_md = gr.Markdown()
-                        with gr.Tab("Evidence"):
-                            evidence_md = gr.Markdown()
-                            evidence_table = gr.Dataframe(
-                                headers=[
-                                    "#",
-                                    "type",
-                                    "doc",
-                                    "page",
-                                    "score",
-                                    "snippet",
-                                ],
-                                datatype=[
-                                    "number",
-                                    "str",
-                                    "str",
-                                    "number",
-                                    "str",
-                                    "str",
-                                ],
-                                interactive=False,
-                                wrap=True,
-                                label="Retrieved chunks",
-                            )
-                        with gr.Tab("Page Preview"):
-                            page_gallery = gr.Gallery(
-                                label="Cited pages & crops",
-                                columns=2,
-                                height=520,
-                            )
-                        with gr.Tab("Tables"):
-                            table_md = gr.Markdown()
-                        with gr.Tab("Baseline Comparison"):
-                            with gr.Row():
-                                with gr.Column():
-                                    multimodal_md = gr.Markdown()
-                                with gr.Column():
-                                    baseline_md = gr.Markdown()
-                        with gr.Tab("Debug"):
-                            debug_md = gr.Markdown()
-                            debug_table = gr.Dataframe(
-                                headers=[
-                                    "#",
-                                    "type",
-                                    "doc",
-                                    "page",
-                                    "score",
-                                    "snippet",
-                                ],
-                                datatype=[
-                                    "number",
-                                    "str",
-                                    "str",
-                                    "number",
-                                    "str",
-                                    "str",
-                                ],
-                                interactive=False,
-                                wrap=True,
-                                label="Final ranked evidence",
-                            )
+                with gr.Column(scale=2), gr.Tabs():
+                    with gr.Tab("Answer"):
+                        answer_md = gr.Markdown(label="Answer")
+                        validation_md = gr.Markdown()
+                        gr.Markdown("**Citations**")
+                        citations_md = gr.Markdown()
+                    with gr.Tab("Evidence"):
+                        evidence_md = gr.Markdown()
+                        evidence_table = gr.Dataframe(
+                            headers=[
+                                "#",
+                                "type",
+                                "doc",
+                                "page",
+                                "score",
+                                "snippet",
+                            ],
+                            datatype=[
+                                "number",
+                                "str",
+                                "str",
+                                "number",
+                                "str",
+                                "str",
+                            ],
+                            interactive=False,
+                            wrap=True,
+                            label="Retrieved chunks",
+                        )
+                    with gr.Tab("Page Preview"):
+                        page_gallery = gr.Gallery(
+                            label="Cited pages & crops",
+                            columns=2,
+                            height=520,
+                        )
+                    with gr.Tab("Tables"):
+                        table_md = gr.Markdown()
+                    with gr.Tab("Baseline Comparison"), gr.Row():
+                        with gr.Column():
+                            multimodal_md = gr.Markdown()
+                        with gr.Column():
+                            baseline_md = gr.Markdown()
+                    with gr.Tab("Debug"):
+                        debug_md = gr.Markdown()
+                        debug_table = gr.Dataframe(
+                            headers=[
+                                "#",
+                                "type",
+                                "doc",
+                                "page",
+                                "score",
+                                "snippet",
+                            ],
+                            datatype=[
+                                "number",
+                                "str",
+                                "str",
+                                "number",
+                                "str",
+                                "str",
+                            ],
+                            interactive=False,
+                            wrap=True,
+                            label="Final ranked evidence",
+                        )
 
                 with gr.Column(scale=1, min_width=280):
                     gr.Markdown("### Evidence preview")

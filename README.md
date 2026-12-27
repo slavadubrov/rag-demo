@@ -9,6 +9,14 @@ index, and answers questions with a vision-capable OpenAI model using **real
 token-level streaming**. A baseline text-only path — with its own separate
 index — runs in parallel for side-by-side comparison.
 
+![Compare visual and text retrieval from PDFs. PDF pages, local index, answers.](docs/diagrams/system-overview.svg)
+
+With [uv](https://docs.astral.sh/uv/) and Make, run these commands from the repository root. Python 3.14 is the default.
+
+```sh
+make setup
+make test
+```
 
 ## Highlights
 

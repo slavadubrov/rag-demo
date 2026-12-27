@@ -23,8 +23,10 @@ from .judge import judge_pair
 logger = logging.getLogger(__name__)
 
 
-CITATION_PAGE_RE = re.compile(r"p\.?\s*(\d+)", re.I)
-_INSUFFICIENT_RE = re.compile(r"insufficient|not enough evidence|cannot.*answer", re.I)
+CITATION_PAGE_RE = re.compile(r"p\.?\s*(\d+)", re.IGNORECASE)
+_INSUFFICIENT_RE = re.compile(
+    r"insufficient|not enough evidence|cannot.*answer", re.IGNORECASE
+)
 
 
 @dataclass
@@ -203,7 +205,7 @@ def evaluate_question(
             else None
         )
         result.mm_insufficient_evidence = _insufficient_evidence(mm.answer)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("multimodal query failed for %s", question)
         result.error = f"multimodal: {e}"
         return result
@@ -231,7 +233,7 @@ def evaluate_question(
             else None
         )
         result.bl_insufficient_evidence = _insufficient_evidence(bl.answer)
-    except Exception as e:  # noqa: BLE001
+    except Exception as e:
         logger.exception("baseline query failed for %s", question)
         result.error = f"baseline: {e}"
         return result

@@ -160,8 +160,8 @@ def _title_from_docling(doc, fallback: str) -> str:
                 return text[:200]
             if label_v == "section_header":
                 return text[:200]
-    except Exception:  # noqa: BLE001
-        pass
+    except Exception:
+        logger.exception("Could not read the document title")
     return fallback
 
 
@@ -569,7 +569,7 @@ def ingest_corpus(corpus_dir: Path) -> tuple[list[DocumentSummary], dict]:
     manifest: dict[str, dict] = {}
     for pdf in pdfs:
         t0 = time.time()
-        summary, page_imgs, doc = ingest_one(pdf)
+        summary, page_imgs, _doc = ingest_one(pdf)
         summaries.append(summary)
         manifest[summary.doc_id] = {
             **summary.model_dump(),

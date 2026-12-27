@@ -11,11 +11,11 @@ Combines the strongest ideas from three independent implementations:
 """
 
 __all__ = [
+    "answer",
+    "baseline",
     "config",
-    "schema",
     "embeddings",
     "index",
     "retrieve",
-    "answer",
-    "baseline",
+    "schema",
 ]

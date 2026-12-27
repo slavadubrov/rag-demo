@@ -57,9 +57,9 @@ point is to see the text-only answer.
 
 ```python
 for partial_text, payload in stream_answer(question, mode, evidence):
-    render(partial_text)         # progressively
+    render(partial_text)  # progressively
     if payload is not None:
-        commit(payload)          # exactly once, at the end
+        commit(payload)  # exactly once, at the end
 ```
 
 The protocol:
