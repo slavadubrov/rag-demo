@@ -93,7 +93,7 @@ def docling_available() -> bool:
 
 
 def _doc_id(pdf_path: Path) -> str:
-    h = hashlib.sha1(pdf_path.read_bytes()).hexdigest()[:8]
+    h = hashlib.sha256(pdf_path.read_bytes()).hexdigest()[:24]
     stem = pdf_path.stem.replace(" ", "_").lower()
     return f"{stem}_{h}"
 

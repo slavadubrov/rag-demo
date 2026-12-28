@@ -263,12 +263,14 @@ def generate_answer(
         completion = client.chat.completions.create(
             model=SETTINGS.answer_model,
             messages=messages,
+            timeout=60.0,
+            max_completion_tokens=2048,
             temperature=0.1,
         )
         answer_text = (completion.choices[0].message.content or "").strip()
-    except Exception as e:
+    except Exception:
         logger.exception("OpenAI call failed")
-        answer_text = f"[Generation failed: {e}]"
+        answer_text = "[Generation failed. Check the application logs.]"
 
     return AnswerPayload(
         question=question,
@@ -310,6 +312,8 @@ def stream_answer(
         resp = client.chat.completions.create(
             model=SETTINGS.answer_model,
             messages=messages,
+            timeout=60.0,
+            max_completion_tokens=2048,
             temperature=0.1,
             stream=True,
         )
@@ -318,9 +322,9 @@ def stream_answer(
             if delta:
                 full += delta
                 yield full, None
-    except Exception as e:
+    except Exception:
         logger.exception("OpenAI streaming call failed")
-        full = f"[Generation failed: {e}]"
+        full = "[Generation failed. Check the application logs.]"
         yield full, None
 
     payload = AnswerPayload(

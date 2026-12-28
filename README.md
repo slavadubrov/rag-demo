@@ -11,6 +11,8 @@ index — runs in parallel for side-by-side comparison.
 
 ![Compare visual and text retrieval from PDFs. PDF pages, local index, answers.](docs/diagrams/system-overview.svg)
 
+The lockfile pins the [Pillow security fix](https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08) until a patched wheel is available. Install Git, a C compiler and the JPEG and zlib development headers before running uv. On Ubuntu, run `sudo apt install git build-essential libjpeg-dev zlib1g-dev`. On macOS, install the Xcode command line tools and run `brew install jpeg-turbo`.
+
 With [uv](https://docs.astral.sh/uv/) and Make, run these commands from the repository root. Python 3.14 is the default.
 
 ```sh
