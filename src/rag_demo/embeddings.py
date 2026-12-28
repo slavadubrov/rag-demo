@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import time
-from typing import Sequence
+from collections.abc import Sequence
 
 import numpy as np
 
@@ -47,7 +47,7 @@ def _openai_embed_batch(texts: Sequence[str], model: str) -> np.ndarray:
             try:
                 resp = client.embeddings.create(model=model, input=batch)
                 break
-            except Exception as e:  # noqa: BLE001
+            except Exception as e:
                 if attempt == 2:
                     raise
                 logger.warning("embed retry %d: %s", attempt, e)

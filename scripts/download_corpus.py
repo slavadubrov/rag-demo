@@ -17,7 +17,7 @@ from pathlib import Path
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT / "src"))
 
-from rag_demo.corpus import (  # noqa: E402
+from rag_demo.corpus import (
     DEFAULT_MANIFEST,
     DEFAULT_TARGET_DIR,
     download_corpus,

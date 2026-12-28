@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Generator
+from collections.abc import Generator
 
 from .answer import generate_answer, stream_answer
 from .retrieve import retrieve

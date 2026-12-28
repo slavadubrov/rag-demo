@@ -63,8 +63,8 @@ def reset_client() -> None:
     if _client is not None:
         try:
             _client.close()
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception:
+            logger.exception("Could not close the Qdrant client")
         _client = None
 
 

@@ -50,10 +50,12 @@ def judge_pair(
                 {"role": "system", "content": JUDGE_SYSTEM},
                 {"role": "user", "content": prompt},
             ],
+            timeout=60.0,
+            max_completion_tokens=2048,
             temperature=0.0,
             response_format={"type": "json_object"},
         )
         return json.loads(resp.choices[0].message.content or "{}")
-    except Exception as e:  # noqa: BLE001
-        logger.warning("LLM judge failed: %s", e)
+    except Exception:  # noqa: BLE001
+        logger.warning("LLM judge failed")
         return None

@@ -33,9 +33,9 @@ DEFAULT_REPORT_DIR = EVAL_DIR
 
 __all__ = [
     "DEFAULT_REPORT_DIR",
+    "JUDGE_SYSTEM",
     "EvalReport",
     "ExtractionStats",
-    "JUDGE_SYSTEM",
     "QuestionResult",
     "aggregate",
     "compute_extraction_stats",

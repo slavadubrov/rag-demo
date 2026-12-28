@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import rag_demo.corpus as corpus
+from rag_demo import corpus
 from rag_demo.corpus import (
     DownloadResult,
     download_corpus,
