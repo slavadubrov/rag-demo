@@ -1,116 +1,55 @@
-"""Index management behavior that doesn't require Docling or live Qdrant."""
+"""Build the index, change a file, add a file, and change the embeddings."""
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
+
+from rag_demo import embeddings, index
+from rag_demo.config import SETTINGS
+from rag_demo.embeddings import embed_query
+from rag_demo.ingest import load_chunks
+from rag_demo.pipeline import query
+
+from .conftest import write_pdf
 
 
-def test_ingest_single_pdf_replaces_existing_manifest_entry_for_same_upload_path(
-    tmp_data_dir,
-    monkeypatch,
-):
-    from rag_demo import index
-    from rag_demo.config import SETTINGS
-    from rag_demo.schema import Chunk, DocumentSummary
+def documents_found(collection: str) -> set[str]:
+    evidence = index.search(collection, embed_query("parameters"), limit=100)
+    return {e.chunk.doc_id for e in evidence}
 
-    pdf_path = tmp_data_dir / "corpus" / "uploads" / "paper.pdf"
-    pdf_path.write_bytes(b"%PDF-1.4\n")
 
-    old_doc_id = "paper_oldhash"
-    index.MANIFEST_PATH.write_text(
-        json.dumps(
-            {
-                old_doc_id: {
-                    "doc_id": old_doc_id,
-                    "title": "Old upload",
-                    "pdf_path": str(pdf_path),
-                    "page_count": 1,
-                    "chunk_count": 1,
-                }
-            }
-        ),
-        encoding="utf-8",
-    )
+def test_rebuild_fills_both_collections(small_index):
+    for collection in (SETTINGS.multimodal_collection, SETTINGS.baseline_collection):
+        assert documents_found(collection) == {small_index}
+    (document,) = index.list_documents()
+    assert document.page_count == 2
+    assert document.chunk_count == len(load_chunks(small_index))
 
-    new_doc_id = "paper_newhash"
-    mm_chunks = [
-        Chunk(
-            chunk_id=f"{new_doc_id}::sec::00001",
-            doc_id=new_doc_id,
-            page_num=1,
-            element_type="section_chunk",
-            text="fresh multimodal chunk",
-        )
-    ]
-    bl_chunks = [
-        Chunk(
-            chunk_id=f"{new_doc_id}::base::00001",
-            doc_id=new_doc_id,
-            page_num=1,
-            element_type="page_fallback_chunk",
-            text="fresh baseline chunk",
-        )
-    ]
 
-    deleted_rows: list[tuple[str, str]] = []
-    deleted_artifacts: list[str] = []
-    upserts: list[tuple[str, int]] = []
+def test_a_new_version_of_a_file_replaces_the_old_one(small_index, folders):
+    path = write_pdf(folders / "corpus/uploads/paper.pdf", "First edition")
+    old = index.ingest_single_pdf(path).doc_id
+    new = index.ingest_single_pdf(write_pdf(path, "Second edition")).doc_id
+    assert new != old
+    for collection in (SETTINGS.multimodal_collection, SETTINGS.baseline_collection):
+        assert documents_found(collection) == {small_index, new}
+    assert set(json.loads(index.MANIFEST_PATH.read_text())) == {small_index, new}
+    assert not (folders / "data/pages" / old).exists()
+    assert (folders / "data/pages" / new).exists()
 
-    monkeypatch.setattr(index, "reset_client", lambda: None)
-    monkeypatch.setattr(
-        index,
-        "ingest_one",
-        lambda path: (
-            DocumentSummary(
-                doc_id=new_doc_id,
-                title="New upload",
-                pdf_path=str(path),
-                page_count=2,
-            ),
-            ["/tmp/page_0001.png", "/tmp/page_0002.png"],
-            object(),
-        ),
-    )
-    monkeypatch.setattr(
-        index, "chunk_document", lambda doc, doc_id, page_imgs: mm_chunks
-    )
-    monkeypatch.setattr(index, "save_chunks", lambda doc_id, chunks: None)
-    monkeypatch.setattr(
-        index,
-        "baseline_chunks_from_pdf",
-        lambda path, doc_id, max_pages=None: bl_chunks,
-    )
-    monkeypatch.setattr(index, "_ensure_collection", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        index,
-        "_delete_by_doc_id",
-        lambda collection, doc_id: deleted_rows.append((collection, doc_id)),
-    )
-    monkeypatch.setattr(
-        index,
-        "_upsert_chunks",
-        lambda collection, chunks: upserts.append((collection, len(chunks))),
-    )
-    monkeypatch.setattr(
-        index,
-        "_delete_local_artifacts",
-        lambda doc_id: deleted_artifacts.append(doc_id),
-    )
 
-    summary = index.ingest_single_pdf(pdf_path)
+def test_offline_question_from_start_to_end(small_index):
+    for mode in ("multimodal", "baseline"):
+        payload = query("How many parameters does net-56 have?", mode, [small_index])
+        assert "OFFLINE MODE" in payload.answer
+        assert payload.evidence[0].chunk.page_num == 2
+        assert payload.debug["kind"] == "table"
 
-    manifest = json.loads(index.MANIFEST_PATH.read_text(encoding="utf-8"))
-    assert summary.doc_id == new_doc_id
-    assert old_doc_id not in manifest
-    assert new_doc_id in manifest
-    assert manifest[new_doc_id]["pdf_path"] == str(pdf_path)
-    assert manifest[new_doc_id]["docling_json"].endswith(f"{new_doc_id}.json")
-    assert deleted_artifacts == [old_doc_id]
-    assert (SETTINGS.multimodal_collection, old_doc_id) in deleted_rows
-    assert (SETTINGS.baseline_collection, old_doc_id) in deleted_rows
-    assert (SETTINGS.multimodal_collection, new_doc_id) in deleted_rows
-    assert (SETTINGS.baseline_collection, new_doc_id) in deleted_rows
-    assert upserts == [
-        (SETTINGS.multimodal_collection, len(mm_chunks)),
-        (SETTINGS.baseline_collection, len(bl_chunks)),
-    ]
+
+def test_other_embeddings_than_the_index_has_are_reported(small_index, monkeypatch):
+    assert index.embedding_mismatch() is None
+    with_key = replace(SETTINGS, openai_api_key="test", embed_backend="openai")
+    monkeypatch.setattr(embeddings, "SETTINGS", with_key)
+    message = index.embedding_mismatch()
+    assert "built with hash" in message and "make ingest" in message

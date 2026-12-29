@@ -1,21 +1,4 @@
-"""Unified multimodal PDF RAG demo.
+"""Questions about PDFs with charts and tables, answered with and without pictures.
 
-Combines the strongest ideas from three independent implementations:
-
-- `rag-demo-claude` — full Docling + typed chunks + intent-routed retrieval
-  + Qdrant (multimodal + baseline collections) + vision answers + offline mode
-- `rag-demo-gemini` — real Docling figure/table image crops + real LLM
-  streaming + in-UI ingestion button
-- `rag-demo-codex` — pytest suite + optional docling extra + polished UI theme
-  + modular evaluation split
+ingest -> index -> retrieve -> answer; ``pipeline`` runs the last two for one question.
 """
-
-__all__ = [
-    "answer",
-    "baseline",
-    "config",
-    "embeddings",
-    "index",
-    "retrieve",
-    "schema",
-]

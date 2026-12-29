@@ -1,4 +1,4 @@
-"""Pydantic schemas for retrieval units, evidence, and answers."""
+"""Pydantic models for chunks, retrieved evidence and answers."""
 
 from __future__ import annotations
 
@@ -16,10 +16,12 @@ ElementType = Literal[
 
 
 class BBox(BaseModel):
-    l: float = 0.0
-    t: float = 0.0
-    r: float = 0.0
-    b: float = 0.0
+    """A place on the page in points, measured from the top left corner."""
+
+    left: float
+    top: float
+    right: float
+    bottom: float
 
 
 class Chunk(BaseModel):
@@ -33,12 +35,10 @@ class Chunk(BaseModel):
     section_path: list[str] = Field(default_factory=list)
     bbox: BBox | None = None
     parent_id: str | None = None
-    # Path to the full page image (always present if rendering succeeded)
+    # Picture of the whole page.
     image_ref: str | None = None
-    # Path to a cropped figure/table image extracted by Docling (when available).
-    # Preferred over `image_ref` when attaching images to the vision model.
+    # Picture of the figure or table alone. The answer model gets this one if it exists.
     crop_ref: str | None = None
-    table_html: str | None = None
     table_markdown: str | None = None
     extra: dict = Field(default_factory=dict)
 
@@ -52,17 +52,17 @@ class DocumentSummary(BaseModel):
 
 
 class Evidence(BaseModel):
+    """One chunk that the answer model gets."""
+
     chunk: Chunk
-    score: float
-    page_image_path: str | None = None
-    crop_image_path: str | None = None
+    # Cosine similarity. None for a page text that was added without a search.
+    score: float | None = None
 
 
 class AnswerPayload(BaseModel):
     question: str
     mode: Literal["multimodal", "baseline"]
     answer: str
-    citations: list[dict] = Field(default_factory=list)
     evidence: list[Evidence] = Field(default_factory=list)
     debug: dict = Field(default_factory=dict)
 

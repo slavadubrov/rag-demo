@@ -1,4 +1,7 @@
-"""Wrappers that run retrieval + answer in one shot (both modes)."""
+"""One question from start to end: retrieve the chunks, then answer.
+
+``mode`` is "multimodal" (typed chunks and pictures) or "baseline" (plain page text).
+"""
 
 from __future__ import annotations
 
@@ -21,25 +24,15 @@ def query(
     return payload
 
 
-def query_both(
-    question: str,
-    doc_ids: list[str] | None,
-    top_k: int = 6,
-) -> tuple[AnswerPayload, AnswerPayload]:
-    multimodal = query(question, mode="multimodal", doc_ids=doc_ids, top_k=top_k)
-    baseline = query(question, mode="baseline", doc_ids=doc_ids, top_k=top_k)
-    return multimodal, baseline
-
-
 def query_stream(
     question: str,
     mode: str,
     doc_ids: list[str] | None,
     top_k: int = 6,
-) -> Generator[tuple[str, AnswerPayload | None, dict], None, None]:
-    """Streaming variant. Yields (partial_text, final_payload_or_None, retrieval_debug)."""
+) -> Generator[tuple[str, AnswerPayload | None], None, None]:
+    """Yield ``(text so far, None)`` while the answer arrives, then ``(text, payload)``."""
     evidence, debug = retrieve(question, mode=mode, doc_ids=doc_ids, top_k=top_k)
     for partial, payload in stream_answer(question, mode=mode, evidence=evidence):
         if payload is not None:
             payload.debug.update(debug)
-        yield partial, payload, debug
+        yield partial, payload
