@@ -94,3 +94,5 @@ make check        # lint, types, security scan, tests
 ```
 
 The tests need no key, no Docling models and no network. The project supports Python 3.12 to 3.14; uv installs 3.14. `make help` lists all targets.
+
+License: [MIT](LICENSE).
