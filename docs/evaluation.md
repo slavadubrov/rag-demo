@@ -3,10 +3,10 @@
 `files/corpus_manifest.json` has 30 questions, three for each of the ten example PDFs. The evaluation asks each question in both modes, only in its own document, and writes `data/eval/eval.md` and `data/eval/eval.json`.
 
 ```bash
-make eval                                               # one question per document: 20 answers
-uv run rag-demo eval --only resnet_2015.pdf             # one document
-uv run rag-demo eval                                    # all questions: 60 answers
-make eval-judge                                         # all questions, and a model compares the answers: 90 calls
+make eval                                    # one question per document: 20 answers
+uv run rag-demo eval --only resnet_2015.pdf  # one document
+uv run rag-demo eval                         # all questions: 60 answers
+make eval-judge                              # all questions and the judge: 90 calls
 ```
 
 ## What it measures

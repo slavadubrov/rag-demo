@@ -26,9 +26,10 @@ dev = ["ruff", "pyrefly", "skylos", "pytest>=8.0.0"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
-filterwarnings = [
+filterwarnings = [ # from PyMuPDF and Typer
     "ignore:builtin type Swig.* has no __module__ attribute:DeprecationWarning",
     "ignore:builtin type swigvarlink has no __module__ attribute:DeprecationWarning",
+    "ignore:.*will be removed in Click 9.0:DeprecationWarning",
 ]
 
 [build-system]
