@@ -1,7 +1,7 @@
-"""Download the curated PDF corpus from the manifest.
+"""Download the example PDFs of files/corpus_manifest.json to corpus/.
 
-Claude's robust version: realistic UA, `.part` tempfile, `%PDF-` header
-verification, manual-download handling, and a Markdown report.
+A download goes to a ``.part`` file first and counts only if it starts with ``%PDF-``,
+because some servers answer a script with an HTML page.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ DEFAULT_TARGET_DIR = CORPUS_DIR
 
 USER_AGENT = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 "
-    "(KHTML, like Gecko) rag-demo-unified/0.1 Safari/537.36"
+    "(KHTML, like Gecko) rag-demo/0.2 Safari/537.36"
 )
 DOWNLOAD_ATTEMPTS = 3
 DOWNLOAD_TIMEOUT = (10, 120)
@@ -38,9 +38,6 @@ class DownloadResult:
     url: str | None = None
     error: str | None = None
     note: str | None = None
-
-    def to_dict(self) -> dict:
-        return {k: v for k, v in self.__dict__.items() if v is not None and v != ""}
 
 
 def load_manifest(path: Path = DEFAULT_MANIFEST) -> dict:
@@ -97,7 +94,7 @@ def _download_valid_pdf(url: str, dest: Path) -> int:
                 "downloaded file is not a valid PDF "
                 "(server may have returned HTML); use the source page instead"
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             last_error = str(e)
             dest.with_suffix(dest.suffix + ".part").unlink(missing_ok=True)
 
@@ -142,7 +139,7 @@ def download_corpus(
                     status="skipped_existing",
                     size_bytes=dest.stat().st_size,
                     url=url,
-                    note="already on disk; pass overwrite=True to refetch",
+                    note="already on disk; --overwrite downloads it again",
                 )
             )
             continue
@@ -169,7 +166,7 @@ def download_corpus(
                     filename=filename, status="downloaded", size_bytes=size, url=url
                 )
             )
-        except Exception as e:  # noqa: BLE001
+        except Exception as e:
             results.append(
                 DownloadResult(
                     filename=filename, status="failed", url=url, error=str(e)
@@ -191,7 +188,7 @@ def render_report(results: list[DownloadResult]) -> str:
     lines.append("")
     lines.append("## Detail")
     for r in results:
-        line = f"- `{r.filename}` — **{r.status}**"
+        line = f"- `{r.filename}`: **{r.status}**"
         if r.size_bytes:
             line += f" ({r.size_bytes / 1_048_576:.2f} MB)"
         if r.url:

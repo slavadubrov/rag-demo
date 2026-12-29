@@ -1,4 +1,4 @@
-"""Paths, environment, and tunable defaults."""
+"""Folders and settings. Every setting is an environment variable, also from .env."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ def load_settings() -> Settings:
         openai_api_key=api_key,
         embed_model=os.getenv("EMBED_MODEL", "text-embedding-3-small"),
         embed_dim=int(os.getenv("EMBED_DIM", "1536")),
-        answer_model=os.getenv("ANSWER_MODEL", "gpt-4o-mini"),
+        answer_model=os.getenv("ANSWER_MODEL", "gpt-6-luna"),
         page_render_dpi=int(os.getenv("PAGE_RENDER_DPI", "150")),
         multimodal_collection=os.getenv("MULTIMODAL_COLLECTION", "multimodal_chunks"),
         baseline_collection=os.getenv("BASELINE_COLLECTION", "baseline_chunks"),

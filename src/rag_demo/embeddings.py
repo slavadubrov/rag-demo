@@ -1,25 +1,35 @@
-"""Embeddings: OpenAI by default, deterministic hash backend for offline development."""
+"""Embeddings: OpenAI with a key, a hash of the words without one."""
 
 from __future__ import annotations
 
 import hashlib
-import logging
-import time
 from collections.abc import Sequence
 
 import numpy as np
 
 from .config import SETTINGS
 
-logger = logging.getLogger(__name__)
+EMBED_BATCH = 64
+# OpenAI refuses a text with more than 8,192 tokens. A long table can have more.
+EMBED_MAX_CHARS = 16_000
+
+
+class EmbeddingError(RuntimeError):
+    """The message is made for the user: for example a wrong key or no network."""
+
+
+def embedding_name() -> str:
+    """The model that ``embed_texts`` uses: the OpenAI model, or "hash" without a key."""
+    if SETTINGS.embed_backend == "openai" and SETTINGS.openai_api_key:
+        return SETTINGS.embed_model
+    return "hash"
 
 
 def _hash_embed(text: str, dim: int) -> np.ndarray:
-    """Deterministic pseudo-embedding from token hashes.
+    """A fake embedding: every word sets one position of the vector.
 
-    Not semantically useful, but lets the rest of the pipeline run without
-    network access. We include token-level signal so retrieval is at least
-    keyword-overlap reasonable for smoke tests.
+    Two texts are similar only if they share words. This is enough to run the
+    program and its tests without a key, not to judge the retrieval.
     """
     rng_seed = int(hashlib.sha256(text.encode("utf-8", "ignore")).hexdigest()[:16], 16)
     rng = np.random.default_rng(rng_seed)
@@ -34,26 +44,19 @@ def _hash_embed(text: str, dim: int) -> np.ndarray:
     return base
 
 
-def _openai_embed_batch(texts: Sequence[str], model: str) -> np.ndarray:
-    from openai import OpenAI
+def _openai_embed(texts: Sequence[str]) -> np.ndarray:
+    from openai import OpenAI, OpenAIError
 
-    client = OpenAI(api_key=SETTINGS.openai_api_key)
-    out: list[list[float]] = []
-    BATCH = 64
-    for i in range(0, len(texts), BATCH):
-        batch = list(texts[i : i + BATCH])
-        batch = [t if t.strip() else " " for t in batch]
-        for attempt in range(3):
-            try:
-                resp = client.embeddings.create(model=model, input=batch)
-                break
-            except Exception as e:
-                if attempt == 2:
-                    raise
-                logger.warning("embed retry %d: %s", attempt, e)
-                time.sleep(2**attempt)
-        out.extend([d.embedding for d in resp.data])
-    return np.array(out, dtype=np.float32)
+    client = OpenAI(api_key=SETTINGS.openai_api_key, max_retries=5)
+    vectors: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH):
+        batch = [t[:EMBED_MAX_CHARS] or " " for t in texts[i : i + EMBED_BATCH]]
+        try:
+            reply = client.embeddings.create(model=SETTINGS.embed_model, input=batch)
+        except OpenAIError as e:
+            raise EmbeddingError(f"OpenAI did not return embeddings: {e}") from e
+        vectors += [d.embedding for d in reply.data]
+    return np.array(vectors, dtype=np.float32)
 
 
 def embed_texts(texts: Sequence[str]) -> np.ndarray:
@@ -61,14 +64,8 @@ def embed_texts(texts: Sequence[str]) -> np.ndarray:
     if not texts:
         return np.zeros((0, SETTINGS.embed_dim), dtype=np.float32)
 
-    backend = SETTINGS.embed_backend
-    if backend == "openai":
-        if not SETTINGS.openai_api_key:
-            logger.warning("OPENAI_API_KEY missing; falling back to hash embeddings")
-            backend = "hash"
-        else:
-            return _openai_embed_batch(texts, SETTINGS.embed_model)
-
+    if embedding_name() != "hash":
+        return _openai_embed(texts)
     return np.stack([_hash_embed(t, SETTINGS.embed_dim) for t in texts]).astype(
         np.float32
     )

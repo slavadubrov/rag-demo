@@ -1,101 +1,56 @@
-"""Hybrid retrieval: query intent → typed search → page-neighborhood expansion.
+"""Find the chunks that may answer a question.
 
-Uses Claude's layered-pass + page-neighborhood design, but replaces the
-"embed 'page N context'" shortcut with a direct `scroll` on the Qdrant
-collection (index.scroll_page_fallback). That avoids spending an embedding call
-(or, worse, running a pointless vector search) just to fetch a fallback chunk
-we already know we want.
+1. Two word lists sort the question into one of four kinds. No model is called.
+2. The kind decides which chunk types are searched. A question about a table never
+   searches the figures, and a question about a figure never searches the tables.
+3. One vector search finds the ``top_k`` best chunks of these types.
+4. The page texts of the three best chunks are added behind them, without a score.
+   They show the model what stands around a hit.
+
+The baseline makes one search in its own collection and adds nothing.
 """
 
 from __future__ import annotations
 
-import logging
 import re
-from collections import OrderedDict
 
 from .config import SETTINGS
 from .embeddings import embed_query
-from .index import scroll_page_fallback, search
-from .schema import Evidence
+from .index import page_text, search
+from .schema import ElementType, Evidence
 
-logger = logging.getLogger(__name__)
-
-
-_TABLE_HINTS = re.compile(
-    r"\b(table|row|column|cell|value|number|score|metric|benchmark|dataset|param(eter)?s?|"
-    r"accuracy|precision|recall|f1|bleu|rouge|tokens?|layers?|how many|how much)\b",
+_TABLE_WORDS = re.compile(
+    r"\b((table|row|column|cell|value|number|score|metric|benchmark|dataset|param|"
+    r"parameter|token|layer)s?|accuracy|precision|recall|f1|bleu|rouge|how many|how much)\b",
     re.IGNORECASE,
 )
-_FIGURE_HINTS = re.compile(
-    r"\b(figure|fig\.|diagram|chart|plot|graph|arrow|architecture|block|illustration|"
-    r"shape|color|legend|axis|y-axis|x-axis|trend|curve|image|picture|visual|show)\b",
+_FIGURE_WORDS = re.compile(
+    r"\b((figure|fig|diagram|chart|plot|graph|arrow|architecture|block|illustration|shape|"
+    r"color|legend|trend|curve|image|picture|visual|show)s?|axis|axes)\b",
     re.IGNORECASE,
 )
+
+SEARCHED_TYPES: dict[str, tuple[ElementType, ...]] = {
+    "table": ("table_chunk", "caption_chunk", "section_chunk", "page_fallback_chunk"),
+    "figure": ("figure_chunk", "caption_chunk", "section_chunk", "page_fallback_chunk"),
+    "mixed": (
+        "table_chunk",
+        "figure_chunk",
+        "caption_chunk",
+        "section_chunk",
+        "page_fallback_chunk",
+    ),
+}
+SEARCHED_TYPES["text"] = SEARCHED_TYPES["mixed"]
 
 
 def infer_query_kind(question: str) -> str:
-    has_table = bool(_TABLE_HINTS.search(question))
-    has_figure = bool(_FIGURE_HINTS.search(question))
-    if has_table and has_figure:
+    """Return "table", "figure", "mixed" or "text" from the words of the question."""
+    table = bool(_TABLE_WORDS.search(question))
+    figure = bool(_FIGURE_WORDS.search(question))
+    if table and figure:
         return "mixed"
-    if has_table:
-        return "table"
-    if has_figure:
-        return "figure"
-    return "text"
-
-
-def _allowed_types_for(kind: str) -> list[list[str]]:
-    """Ordered passes of ``element_type`` filters (later passes are wider)."""
-    if kind == "table":
-        return [
-            ["table_chunk", "caption_chunk"],
-            ["section_chunk", "page_fallback_chunk"],
-        ]
-    if kind == "figure":
-        return [
-            ["figure_chunk", "caption_chunk"],
-            ["page_fallback_chunk", "section_chunk"],
-        ]
-    if kind == "mixed":
-        return [
-            ["table_chunk", "figure_chunk", "caption_chunk"],
-            ["section_chunk", "page_fallback_chunk"],
-        ]
-    return [
-        ["section_chunk", "caption_chunk"],
-        ["table_chunk", "figure_chunk"],
-        ["page_fallback_chunk"],
-    ]
-
-
-def _dedup(items: list[Evidence]) -> list[Evidence]:
-    seen: OrderedDict[str, Evidence] = OrderedDict()
-    for e in items:
-        key = e.chunk.chunk_id
-        if key in seen:
-            if e.score > seen[key].score:
-                seen[key] = e
-            continue
-        seen[key] = e
-    return list(seen.values())
-
-
-def _expand_page_neighborhood(
-    collection: str,
-    evidence: list[Evidence],
-    max_extra: int = 4,
-) -> list[Evidence]:
-    """For the top-ranked results, also pull the page-fallback chunk for that page."""
-    if not evidence:
-        return evidence
-    pages = {(e.chunk.doc_id, e.chunk.page_num) for e in evidence[:3]}
-    extras: list[Evidence] = []
-    for doc_id, page in pages:
-        for r in scroll_page_fallback(collection, doc_id, page, limit=1):
-            r.score = 0.45  # demoted so it never outranks typed evidence
-            extras.append(r)
-    return evidence + extras[:max_extra]
+    return "table" if table else "figure" if figure else "text"
 
 
 def retrieve(
@@ -104,51 +59,49 @@ def retrieve(
     doc_ids: list[str] | None,
     top_k: int = 6,
 ) -> tuple[list[Evidence], dict]:
-    """Return ranked evidence plus a debug trace."""
+    """Return the chunks for the answer model, best first, and a debug record."""
     kind = infer_query_kind(question)
-    qvec = embed_query(question)
-
+    vector = embed_query(question)
     if mode == "baseline":
-        results = search(
-            SETTINGS.baseline_collection,
-            qvec,
-            limit=top_k,
-            doc_ids=doc_ids,
+        searched: tuple[str, ...] = ("page_fallback_chunk",)
+        evidence = search(
+            SETTINGS.baseline_collection, vector, limit=top_k, doc_ids=doc_ids
         )
-        return results[:top_k], {
-            "kind": kind,
-            "passes": [{"types": "all", "n": len(results)}],
-        }
-
-    passes_meta: list[dict] = []
-    aggregated: list[Evidence] = []
-    for types in _allowed_types_for(kind):
-        results = search(
+    else:
+        searched = SEARCHED_TYPES[kind]
+        found = search(
             SETTINGS.multimodal_collection,
-            qvec,
-            limit=top_k,
+            vector,
+            limit=2 * top_k,  # at most half of them are repeated captions
             doc_ids=doc_ids,
-            element_types=types,
+            element_types=searched,
         )
-        passes_meta.append({"types": types, "n": len(results)})
-        aggregated.extend(results)
-
-    aggregated = sorted(_dedup(aggregated), key=lambda e: -e.score)
-    aggregated = aggregated[: max(top_k, 6)]
-    aggregated = _expand_page_neighborhood(SETTINGS.multimodal_collection, aggregated)
-    aggregated = sorted(_dedup(aggregated), key=lambda e: -e.score)[:top_k]
-
-    debug = {
+        evidence = _without_repeated_captions(found)[:top_k]
+        evidence += _missing_page_texts(evidence)
+    return evidence, {
         "kind": kind,
-        "passes": passes_meta,
-        "final": [
+        "searched": list(searched),
+        "evidence": [
             {
                 "chunk_id": e.chunk.chunk_id,
                 "type": e.chunk.element_type,
                 "page": e.chunk.page_num,
-                "score": round(e.score, 3),
+                "score": None if e.score is None else round(e.score, 3),
             }
-            for e in aggregated
+            for e in evidence
         ],
     }
-    return aggregated, debug
+
+
+def _without_repeated_captions(evidence: list[Evidence]) -> list[Evidence]:
+    """Drop a caption if its figure was found too: both have the same text."""
+    found = {e.chunk.chunk_id for e in evidence}
+    return [e for e in evidence if e.chunk.parent_id not in found]
+
+
+def _missing_page_texts(evidence: list[Evidence]) -> list[Evidence]:
+    """The page texts of the three best chunks, unless the search found them already."""
+    found = {e.chunk.chunk_id for e in evidence}
+    pages = dict.fromkeys((e.chunk.doc_id, e.chunk.page_num) for e in evidence[:3])
+    texts = [page_text(doc_id, page) for doc_id, page in pages]
+    return [t for t in texts if t and t.chunk.chunk_id not in found]

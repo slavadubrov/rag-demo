@@ -1,78 +1,69 @@
-SHELL := /bin/zsh
-
 .DEFAULT_GOAL := help
+.PHONY: help setup env download ingest app list query eval eval-judge \
+	format lint types scan test check clean clean-data clean-corpus
 
-UV_CACHE_DIR ?= .uv-cache
-UV := UV_CACHE_DIR=$(UV_CACHE_DIR) uv
-RUN := $(UV) run python
-PYTEST := $(UV) run pytest
+help: ## List the targets
+	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9_-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-MAX_PAGES_PER_DOC ?= 60
-GRADIO_SERVER_PORT ?= 7860
-
-.PHONY: help install env download ingest app query eval eval-judge list test clean clean-data clean-corpus
-
-help: ## Show every make target
-	@echo "rag-demo-unified"
-	@echo
-	@grep -E '^[a-zA-Z0-9_.-]+:.*## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*## "}; {printf "  %-18s %s\n", $$1, $$2}'
-
-install: ## Install all deps (Docling included; needed for ingestion)
-	$(UV) sync
-
-env: ## Create .env from .env.example if it doesn't exist
-	@if [ -f .env ]; then echo ".env already exists"; else cp .env.example .env; echo "Created .env from .env.example"; fi
-
-download: ## Fetch the corpus PDFs listed in files/corpus_manifest.json
-	$(RUN) -m rag_demo.cli download
-
-ingest: ## Run Docling + chunking + Qdrant index build on corpus/
-	MAX_PAGES_PER_DOC=$(MAX_PAGES_PER_DOC) $(RUN) -m rag_demo.cli rebuild
-
-app: ## Launch the Gradio UI
-	GRADIO_SERVER_PORT=$(GRADIO_SERVER_PORT) $(RUN) -m rag_demo.cli app
-
-list: ## List ingested documents
-	$(RUN) -m rag_demo.cli list
-
-query: ## make query Q='your question here'  (multimodal mode)
-	@if [ -z "$(Q)" ]; then echo "usage: make query Q='your question here'"; exit 2; fi
-	$(RUN) -m rag_demo.cli query "$(Q)"
-
-eval: ## Run extraction + generation eval, one question per doc (no LLM judge)
-	$(RUN) -m rag_demo.cli eval --max-questions 1
-
-eval-judge: ## Full eval including the LLM judge (extra OpenAI cost)
-	$(RUN) -m rag_demo.cli eval --judge
-
-test: ## Run the pytest suite (offline — no Docling, no OpenAI required)
-	$(PYTEST) -q
-
-clean-data: ## Wipe data/ (chunks, page renders, crops, qdrant, manifest)
-	rm -rf data/
-
-clean-corpus: ## Wipe downloaded PDFs in corpus/
-	find corpus -name '*.pdf' -delete
-
-clean: clean-data clean-corpus ## Wipe everything derived
-
-.PHONY: setup format lint types scan check
-
-setup:
+setup: ## Install the locked dependencies
 	uv sync --locked
 
-format:
+env: ## Create .env from .env.example, unless it exists
+	@if [ -f .env ]; then echo ".env exists already"; else cp .env.example .env; echo "Created .env. Put your OPENAI_API_KEY in it."; fi
+
+# ---- Build the index ----------------------------------------------------------
+
+download: ## Download the ten example PDFs to corpus/
+	uv run rag-demo download
+
+ingest: ## Read every PDF in corpus/ and build both indexes
+	uv run rag-demo rebuild
+
+list: ## List the documents in the index
+	uv run rag-demo list
+
+# ---- Ask ----------------------------------------------------------------------
+
+app: ## Start the web page on http://127.0.0.1:7860
+	uv run rag-demo app
+
+query: ## Ask one question: make query Q="What does Figure 1 show?"
+	@if [ -z "$(Q)" ]; then echo 'usage: make query Q="your question"'; exit 2; fi
+	uv run rag-demo query "$(Q)"
+
+eval: ## Ask one benchmark question per document in both modes
+	uv run rag-demo eval --max-questions 1
+
+eval-judge: ## Ask all benchmark questions, and let a model compare the answers
+	uv run rag-demo eval --judge
+
+# ---- Checks -------------------------------------------------------------------
+
+format: ## Sort imports, apply safe fixes, format
 	uv run --locked ruff check --fix .
 	uv run --locked ruff format .
 
-lint:
+lint: ## Ruff
 	uv run --locked ruff check .
 	uv run --locked ruff format --check .
 
-types:
+types: ## Pyrefly
 	uv run --locked pyrefly check
 
-scan:
-	SKYLOS_NO_TELEMETRY=1 uv run --locked skylos . --exclude .skylos/cache -a --gate --no-upload --no-clipboard --format concise
+scan: ## Skylos: secrets, security findings, vulnerable dependencies
+	SKYLOS_NO_TELEMETRY=1 uv run --locked skylos . -a --gate --no-upload --no-clipboard --format concise
 
-check: lint types scan test
+test: ## Unit tests: no key, no Docling models, no network
+	uv run --locked pytest -q
+
+check: lint types scan test ## Everything above; run it before a commit
+
+# ---- Delete -------------------------------------------------------------------
+
+clean: clean-data clean-corpus ## Delete the index and all PDFs in corpus/
+
+clean-data: ## Delete the index, the page pictures and the evaluation reports
+	rm -rf data
+
+clean-corpus: ## Delete all PDFs in corpus/, also your own
+	find corpus -name '*.pdf' -delete

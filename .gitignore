@@ -8,6 +8,5 @@ __pycache__/
 data/
 files/*
 !files/corpus_manifest.json
-!files/corpus_manifest.md
 corpus/
 tmp/

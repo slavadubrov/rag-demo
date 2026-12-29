@@ -1,77 +1,76 @@
-"""Unit tests for intent classification."""
+"""The kind of a question, and which chunks it gets."""
 
 from __future__ import annotations
 
-import gradio as gr
+import pytest
 
-from rag_demo.retrieve import _allowed_types_for, infer_query_kind
+from rag_demo.retrieve import infer_query_kind, retrieve
 
-
-def test_infer_table():
-    assert infer_query_kind("How many parameters does ResNet-50 have?") == "table"
-    assert infer_query_kind("Compare BLEU scores across models.") == "table"
+from .conftest import FIGURE_CAPTION
 
 
-def test_infer_figure():
-    assert infer_query_kind("What does Figure 3 show about attention?") == "figure"
-    assert infer_query_kind("Describe the architecture diagram.") == "figure"
+@pytest.mark.parametrize(
+    ("question", "kind"),
+    [
+        ("How many parameters does ResNet-50 have?", "table"),
+        ("What tables report the progress by region?", "table"),
+        ("Compare BLEU scores across models.", "table"),
+        ("What does Figure 3 show about attention?", "figure"),
+        ("What is in Fig. 3?", "figure"),
+        ("Which charts have two curves?", "figure"),
+        ("Show me the chart and the table.", "mixed"),
+        ("Summarize this paper.", "text"),
+    ],
+)
+def test_words_decide_the_kind(question, kind):
+    assert infer_query_kind(question) == kind
 
 
-def test_infer_mixed():
-    assert infer_query_kind("Show me the chart and the accompanying table.") == "mixed"
+@pytest.mark.parametrize(
+    ("question", "never", "found"),
+    [
+        ("How many parameters has the network?", "figure_chunk", "table_chunk"),
+        ("What does the figure show?", "table_chunk", "figure_chunk"),
+    ],
+)
+def test_the_kind_leaves_out_one_chunk_type(small_index, question, never, found):
+    evidence, debug = retrieve(question, "multimodal", [small_index], top_k=12)
+    types = {e.chunk.element_type for e in evidence}
+    assert never not in types and never not in debug["searched"]
+    assert found in types
 
 
-def test_infer_text_default():
-    # "summarize this" has no table/figure hint — must be text.
-    assert infer_query_kind("Summarize this paper.") == "text"
+def test_a_figure_does_not_take_two_places(small_index):
+    evidence, _debug = retrieve("figure 1 training error", "multimodal", None)
+    assert [e.chunk.text for e in evidence].count(FIGURE_CAPTION) == 1
 
 
-def test_allowed_types_table_first_pass_prefers_tables():
-    passes = _allowed_types_for("table")
-    assert "table_chunk" in passes[0]
-    assert "caption_chunk" in passes[0]
+def test_a_table_question_still_finds_the_caption_of_a_figure(small_index):
+    evidence, _debug = retrieve("training error value", "multimodal", None)
+    captions = [e.chunk for e in evidence if e.chunk.text == FIGURE_CAPTION]
+    assert [c.element_type for c in captions] == ["caption_chunk"]
+    assert captions[0].crop_ref
 
 
-def test_allowed_types_figure_first_pass_prefers_figures():
-    passes = _allowed_types_for("figure")
-    assert "figure_chunk" in passes[0]
-
-
-def test_allowed_types_text_omits_visual_in_first_pass():
-    passes = _allowed_types_for("text")
-    assert "table_chunk" not in passes[0]
-    assert "figure_chunk" not in passes[0]
-
-
-def test_run_full_rebuild_yields_two_outputs(monkeypatch):
-    from rag_demo import app
-    from rag_demo.schema import DocumentSummary, IngestReport
-
-    report = IngestReport(
-        documents=[
-            DocumentSummary(
-                doc_id="doc",
-                title="Doc",
-                pdf_path="/tmp/doc.pdf",
-                page_count=2,
-                chunk_count=5,
-            )
-        ],
-        multimodal_chunks=5,
-        baseline_chunks=3,
-        elapsed_seconds=1.2,
+def test_page_texts_follow_without_a_score(small_index):
+    evidence, _debug = retrieve(FIGURE_CAPTION, "multimodal", None, top_k=1)
+    best, page = evidence
+    assert best.score is not None
+    assert (page.chunk.element_type, page.chunk.page_num, page.score) == (
+        "page_fallback_chunk",
+        1,
+        None,
     )
 
-    monkeypatch.setattr(app, "reset_client", lambda: None)
-    monkeypatch.setattr(app, "rebuild_index", lambda: report)
-    monkeypatch.setattr(
-        app, "_doc_choices", lambda: [("Doc (doc, 2p, 5 chunks)", "doc")]
-    )
 
-    events = list(app._run_full_rebuild())
-    assert len(events) == 2
-    assert len(events[0]) == 2
-    assert events[0][0].startswith("⏳ Rebuilding index")
-    assert events[0][1] == gr.skip()
-    assert len(events[1]) == 2
-    assert events[1][0].startswith("✅ Rebuilt.")
+def test_no_chunk_comes_twice(small_index):
+    evidence, _debug = retrieve("figure of the training", "multimodal", None, top_k=12)
+    ids = [e.chunk.chunk_id for e in evidence]
+    assert len(ids) == len(set(ids))
+
+
+def test_baseline_gets_plain_page_text_only(small_index):
+    evidence, debug = retrieve("network parameters", "baseline", [small_index])
+    assert [e.chunk.page_num for e in evidence] == [2, 1]
+    assert all("::base::" in e.chunk.chunk_id for e in evidence)
+    assert debug["evidence"][0]["score"] == round(evidence[0].score, 3)

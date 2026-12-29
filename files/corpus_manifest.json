@@ -50,8 +50,7 @@
       "filename": "who_world_health_statistics_2024.pdf",
       "title": "World Health Statistics 2024",
       "source_page": "https://iris.who.int/handle/10665/376869",
-      "direct_pdf_url": "https://digitallibrary.un.org/record/4050651/files/9789240094703-eng.pdf",
-      "download_note": "WHO IRIS may serve HTML to scripted clients; the UN Digital Library mirror is used for direct download.",
+      "direct_pdf_url": "https://iris.who.int/server/api/core/bitstreams/74b12494-f213-4b5b-9533-18442147e1fb/content",
       "benchmark_questions": [
         "Which figure summarizes the impact of COVID-19 on global life expectancy?",
         "What tables report SDG health indicator progress by region?",
